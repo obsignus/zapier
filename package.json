@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "form-data": "4.0.7",
-    "zapier-platform-core": "19.3.0"
+    "zapier-platform-core": "19.4.0"
   },
   "overrides": {
     "form-data": "4.0.7",
@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "jest": "^30.0.0",
-    "nock": "^14.0.0",
-    "zapier-platform-cli": "19.3.0"
+    "nock": "^15.0.7",
+    "zapier-platform-cli": "19.4.0"
   }
 }
