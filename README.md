@@ -12,7 +12,7 @@ A time stamp proves that a file existed, exactly as it is, at a given date and t
 | Verify Time Stamp | Checks a proof bundle as it is, without unzipping it, a time-stamped PDF, an `.asics` envelope or a `.tsr` proof with its file: whether the file is unchanged, since when, and whether the time stamp is qualified |
 | Get Quota | The time stamps the API key may still make, and until when; for a test key, the test time stamps left today |
 
-Time-Stamp File downloads the mapped file, computes its SHA-256 hash as it downloads and sends `POST https://api.obsignus.com/v1/timestamp` the hash and the file name. It stores the proof bundle, `obsignus-ts_<id>.zip`, as a Zapier file for the next steps, and returns its identifier, date and time, level and format, the hash, and the quota left. For `devis.pdf`, the bundle holds `devis.pdf.tsr`, the time-stamp token of the hash (or `devis-timestamped.pdf` with **Time-Stamped PDF**), with `timestamp.tsr`, `certificates.pem`, `SHA256SUMS`, `attestation.txt` and `journal.json`. Keep the bundle with the file: together, they prove that the file existed at that date and time. **Attestation Language** writes `attestation.txt` in English or French; left empty, in the language of your Obsignus account.
+Time-Stamp File downloads the mapped file, computes its SHA-256 hash as it downloads, and sends the hash and the file name to `POST https://api.obsignus.com/v1/timestamp`. It stores the proof bundle, `obsignus-ts_<id>.zip`, as a Zapier file for the next steps, and returns its identifier, date and time, level and format, the hash, and the quota left. For `devis.pdf`, the bundle holds `devis.pdf.tsr`, the time-stamp token of the hash (or `devis-timestamped.pdf` with **Time-Stamped PDF**), with `timestamp.tsr`, `certificates.pem`, `SHA256SUMS`, `attestation.txt` and `journal.json`. Keep the bundle with the file: together, they prove that the file existed at that date and time. **Attestation Language** writes `attestation.txt` in English or French; left empty, in the language of your Obsignus account.
 
 Verify Time Stamp takes the bundle as it is, in the **Proof** field. A bundle of a hash, or a `.tsr` proof, also needs the file it time-stamps, in the **Document** field: only its hash is sent, with the token. A time-stamped PDF carries its time stamp inside it, so it is sent itself. An `.asics` envelope is opened in the Zap, and only its token and the hash of the file inside are sent. It returns the report of `POST /v1/verify`: `verdict` (`intact`, `modified`, `invalid` or `unsigned`), the `timestamps` found with their date and time, whether each one is qualified and whether it is a test one, and `checked`, which says what the action read and what it sent.
 
@@ -50,6 +50,6 @@ To release a version: set it in `package.json` and give it a section in `CHANGEL
 
 Write to [contact@obsignus.com](mailto:contact@obsignus.com), or open an issue in this repository.
 
-## License
+## Licence
 
 MIT
