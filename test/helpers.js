@@ -1,0 +1,132 @@
+// The files Obsignus returns, built as it builds them.
+const { deflateRawSync } = require('node:zlib');
+
+const TIME = '2026-12-19T10:00:00Z';
+const ID = 'ts_0123456789abcdef0123';
+
+const QUOTA = {
+  mode: 'live',
+  plan: 'volume',
+  credits: { remaining: 41, expires_at: '2027-12-18T10:00:00Z' },
+  test: { daily_limit: 50, used_today: 0, remaining_today: 50, resets_at: '2026-12-20T00:00:00Z' },
+};
+const QUOTA_HEADERS = {
+  'x-quota-limit': '41',
+  'x-quota-used': '0',
+  'x-quota-remaining': '41',
+  'x-quota-reset': '2027-12-18T10:00:00Z',
+  'x-obsignus-mode': 'live',
+};
+const REPORT = {
+  signed: false,
+  verdict: 'intact',
+  proof: 'timestamp',
+  format: 'tsr',
+  reason: null,
+  timestamps: [{ verdict: 'intact', time: TIME, qualified: true, test: false, valid: true }],
+};
+
+// A time-stamp response (.tsr) and a token alone (.tst), as their first bytes read: a
+// status, then a CMS SignedData. The double of the API never parses them.
+const TOKEN = Buffer.from('300d06092a864886f70d010702a000', 'hex');
+const TSR = Buffer.from('3014300302010030' + '0d06092a864886f70d010702a000', 'hex');
+const PDF = Buffer.from(
+  '%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n',
+);
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (data) => {
+  let c = 0xffffffff;
+  for (const byte of data) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/** A ZIP archive of the given entries ({ name: content }), stored or deflated. */
+function makeZip(files, { deflate = true } = {}) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, value] of Object.entries(files)) {
+    const content = Buffer.isBuffer(value) ? value : Buffer.from(value);
+    const data = deflate ? deflateRawSync(content) : content;
+    const nameBytes = Buffer.from(name, 'utf8');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(deflate ? 8 : 0, 8);
+    local.writeUInt32LE(crc32(content), 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(content.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x800, 8);
+    central.writeUInt16LE(deflate ? 8 : 0, 10);
+    central.writeUInt32LE(crc32(content), 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(content.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+/** An .asics envelope (ASiC-S): the mimetype, the file and its token, stored as the standard asks. */
+const makeEnvelope = (name, content) =>
+  makeZip(
+    {
+      mimetype: 'application/vnd.etsi.asic-s+zip',
+      [name]: content,
+      'META-INF/timestamp.tst': TOKEN,
+    },
+    { deflate: false },
+  );
+
+const LEVELS = { tsr: 'RFC3161', pdf: 'PAdES-DTS-LT', asics: 'ASiC-S-TST' };
+
+/** A proof bundle as Obsignus makes it: the object, the token, the attestation and the journal. */
+function makeBundle({ object, content, document, format, mode = 'live', id = ID, deflate = true }) {
+  const journal = {
+    seal_id: id,
+    service: 'Obsignus',
+    mode,
+    level: LEVELS[format],
+    format,
+    document: { name: document, size_bytes: null, sha256: '0'.repeat(64) },
+    events: [
+      { event: 'received', at: TIME },
+      { event: 'timestamped', at: TIME, authority: 'Test authority', token: 'timestamp.tsr' },
+      { event: 'returned', at: TIME, file: object },
+    ],
+  };
+  return makeZip(
+    {
+      [object]: content,
+      'timestamp.tsr': TSR,
+      'certificates.pem': '-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n',
+      SHA256SUMS: '',
+      'attestation.txt': 'Attestation',
+      'journal.json': JSON.stringify(journal),
+    },
+    { deflate },
+  );
+}
+
+module.exports = { ID, LEVELS, PDF, QUOTA, QUOTA_HEADERS, REPORT, TIME, TOKEN, TSR, makeBundle, makeEnvelope, makeZip };
