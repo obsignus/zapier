@@ -1,7 +1,6 @@
 const { createHash } = require('node:crypto');
 const { PassThrough } = require('node:stream');
 
-const nock = require('nock');
 const zapier = require('zapier-platform-core');
 
 const App = require('../index');
@@ -87,8 +86,13 @@ function stamped({ object = 'devis.pdf.tsr', content = TSR, document = 'devis.pd
   ];
 }
 
+// Nock is an ES module, which Jest cannot require() under Node.js 22.
+let nock;
 let stash;
-beforeAll(() => nock.disableNetConnect());
+beforeAll(async () => {
+  ({ default: nock } = await import('nock'));
+  nock.disableNetConnect();
+});
 beforeEach(() => {
   stash = jest.spyOn(files, 'stash').mockImplementation(async (z, buffer, fileName) => `https://stash.example/${fileName}`);
 });
