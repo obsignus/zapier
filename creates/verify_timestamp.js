@@ -24,7 +24,7 @@ module.exports = {
         required: false,
         type: 'file',
         helpText:
-          'For a proof bundle of a hash or a .tsr proof: the file it time-stamps. Zapier computes its SHA-256 hash, and only the hash is sent.',
+          'For a proof bundle of a hash or a .tsr proof: the file it time-stamps. Zapier computes its SHA-256 hash, and only the hash is sent. Leave it empty when the bundle also holds that file.',
       },
     ],
     perform: verifyTimestamp,

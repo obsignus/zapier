@@ -369,6 +369,106 @@ describe('Verify Time Stamp', () => {
     });
   });
 
+  describe('a bundle that also holds its file', () => {
+    const contract = Buffer.from('the contract, as signed');
+    const bundleWith = (kept, more) =>
+      makeBundle({ object: 'contract.txt.tsr', content: TSR, document: 'contract.txt', format: 'tsr', kept, ...more });
+
+    it('is checked as it is, with the hash of that file', async () => {
+      serve('/bundle.zip', bundleWith({ 'contract.txt': contract }), 'contract.zip');
+
+      const { result, sent } = await verifyWith({ proof: `${SOURCE}/bundle.zip` });
+
+      // The file itself is never sent: its hash and the token only.
+      expect(fields(sent)).toEqual({ sha256: sha256(contract) });
+      const signatures = parts(sent).filter((part) => part.filename);
+      expect(signatures.map((part) => [part.name, part.filename])).toEqual([['signature', 'contract.txt.tsr']]);
+      expect(signatures[0].content.equals(TSR)).toBe(true);
+      expect(result.checked).toEqual({
+        input: 'contract.zip',
+        kind: 'bundle',
+        document: 'contract.txt, in the bundle',
+        sent: 'hash',
+        note: null,
+      });
+    });
+
+    it('gives way to the Document field', async () => {
+      const other = Buffer.from('another copy');
+      serve('/bundle.zip', bundleWith({ 'contract.txt': contract }));
+      serve('/contract.txt', other, 'contract.txt');
+
+      const { result, sent } = await verifyWith({ proof: `${SOURCE}/bundle.zip`, document: `${SOURCE}/contract.txt` });
+
+      expect(fields(sent)).toEqual({ sha256: sha256(other) });
+      expect(result.checked.document).toBe('contract.txt');
+    });
+
+    it('comes out as changed when its file changed', async () => {
+      const changed = Buffer.from('the contract, as changed');
+      serve('/bundle.zip', bundleWith({ 'contract.txt': changed }));
+      // The API as it judges a hash: intact for the file time-stamped, not for another one.
+      let sent;
+      api()
+        .post('/v1/verify', (body) => {
+          sent = fields(body);
+          return true;
+        })
+        .reply(200, () =>
+          sent.sha256 === sha256(contract) ? REPORT : { ...REPORT, verdict: 'invalid', reason: 'digest_mismatch' },
+        );
+
+      const result = await run('verify_timestamp', { proof: `${SOURCE}/bundle.zip` });
+
+      expect([result.verdict, result.reason, result.checked.document]).toEqual([
+        'invalid',
+        'digest_mismatch',
+        'contract.txt, in the bundle',
+      ]);
+    });
+
+    it('is recognised once zipped again, whatever wrote the names', async () => {
+      // The proof is named by Obsignus, which composes the accents, closes up the blanks and
+      // cuts a long name to 120 characters, its extension kept.
+      const original = 'devis  e\u0301te\u0301.pdf';
+      const long = `${'a'.repeat(130)}.pdf`;
+      const cases = [
+        [original, { object: 'devis \u00e9t\u00e9.pdf.tsr', folder: 'site/' }],
+        [original, { object: 'devis \u00e9t\u00e9.pdf.tsr', folder: 'site/', utf8Flag: false }],
+        [long, { object: `${'a'.repeat(116)}.pdf.tsr` }],
+      ];
+      for (const [name, more] of cases) {
+        serve('/bundle.zip', bundleWith({ [name]: PDF }, more));
+        const { result, sent } = await verifyWith({ proof: `${SOURCE}/bundle.zip` });
+        expect(result.checked.document).toBe(`${name}, in the bundle`);
+        expect(fields(sent)).toEqual({ sha256: sha256(PDF) });
+      }
+    });
+
+    it('is refused when its two files are not a file and its proof', async () => {
+      for (const kept of [{ 'invoice.txt': contract }, { 'contract.txt': contract, 'notes.txt': 'x' }]) {
+        serve('/bundle.zip', bundleWith(kept), 'bundle.zip');
+        const error = await failure('verify_timestamp', { proof: `${SOURCE}/bundle.zip` });
+        expect(error.name).toBe('HaltedError');
+        expect(said(error)).toBe('bundle.zip is a ZIP archive, but not an Obsignus proof bundle or an .asics envelope.');
+      }
+    });
+
+    it('asks for its file when it cannot be read there', async () => {
+      const bundle = bundleWith({ 'contract.txt': contract });
+      // The file is the first entry: its method becomes one that no one reads here (LZMA).
+      bundle.writeUInt16LE(14, bundle.indexOf(Buffer.from('504b0102', 'hex')) + 10);
+      serve('/bundle.zip', bundle);
+
+      const error = await failure('verify_timestamp', { proof: `${SOURCE}/bundle.zip` });
+
+      expect(error.name).toBe('HaltedError');
+      expect(said(error)).toBe(
+        'The file in this proof bundle cannot be read: contract.txt uses a compression method this action does not read. Map contract.txt in the Document field. Only its SHA-256 hash is sent.',
+      );
+    });
+  });
+
   it('asks for the file of a bundle of a hash, by its name', async () => {
     serve('/bundle.zip', makeBundle({ object: 'contract.txt.tsr', content: TSR, document: 'contract.txt', format: 'tsr' }));
 
@@ -450,6 +550,7 @@ describe('Verify Time Stamp', () => {
       ['/notes.txt', 'plain text', /notes\.txt is not a proof bundle/],
       ['/photos.zip', makeZip({ 'a.jpg': 'JPEG', 'b.jpg': 'JPEG' }), /photos\.zip is a ZIP archive, but not an Obsignus proof bundle/],
       ['/broken.zip', damaged, /broken\.zip cannot be opened/],
+      ['/video.zip', Buffer.alloc(51 * 1024 * 1024 + 1), /video\.zip weighs more than 51\.0 MB.*unzip it, then map its \.tsr proof/],
     ];
     for (const [path, body, message] of cases) {
       serve(path, body);
